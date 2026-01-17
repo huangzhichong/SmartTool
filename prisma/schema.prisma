@@ -7,119 +7,515 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  password  String
-  role      UserRole @default(USER)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  
-  posts     Post[]
-  comments  Comment[]
-  sessions  Session[]
-  tasks     Task[]
-  
-  @@map("users")
-}
+// ============================================
+// 枚举类型定义（12个）
+// ============================================
 
 enum UserRole {
-  USER
   ADMIN
+  PROJECT_MANAGER
+  STAFF
+  VIEWER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum ProjectStatus {
+  PENDING
+  APPROVED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ContractType {
+  PURCHASE
+  SALE
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  TERMINATED
+}
+
+enum PaymentType {
+  RECEIPT
+  PAYMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  CANCELLED
+}
+
+enum PurchaseItemType {
+  GOODS
+  CONSTRUCTION
+  MACHINERY
+}
+
+enum PurchaseSource {
+  CONTRACT
+  MANUAL
+  EXCEL_IMPORT
+}
+
+enum AttachmentType {
+  CONTRACT
+  INVOICE
+  PAYMENT
+  OTHER
+}
+
+enum ExcelImportType {
+  ESTIMATED_ITEMS
+  ACTUAL_ITEMS
+  CONTRACTS
+}
+
+enum ImportStatus {
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILED
+}
+
+// ============================================
+// 一、用户与权限模块（3个表）
+// ============================================
+
+model User {
+  id          String     @id @default(cuid())
+  username    String     @unique
+  email       String     @unique
+  realName    String     @map("real_name")
+  password    String
+  role        UserRole
+  department  String?
+  phone       String?
+  avatar      String?
+  status      UserStatus @default(ACTIVE)
+  lastLoginAt DateTime?  @map("last_login_at")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  // 关系
+  createdProjects    Project[]             @relation("ProjectCreator")
+  managedProjects    Project[]             @relation("ProjectManager")
+  createdContracts    Contract[]           @relation("ContractCreator")
+  createdInvoices    Invoice[]             @relation("InvoiceCreator")
+  createdPayments    PaymentRecord[]       @relation("PaymentCreator")
+  uploadedFiles      FileAttachment[]
+  projectStatusLogs  ProjectStatusLog[]
+  estimatedItems     EstimatedPurchaseItem[] @relation("EstimatedItemCreator")
+  actualItems        ActualPurchaseItem[]    @relation("ActualItemCreator")
+  importLogs        ExcelImportLog[]
+  logs               SystemLog[]
+  sessions           Session[]
+  verifiedPayments    PaymentRecord[]       @relation("PaymentVerifier")
+
+  @@index([role])
+  @@index([status])
+  @@map("users")
 }
 
 model Session {
   id        String   @id @default(cuid())
   userId    String
   token     String   @unique
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // 关系
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
   @@map("sessions")
 }
 
-model Post {
-  id        String   @id @default(cuid())
-  title     String
-  content   String?
-  published Boolean  @default(false)
-  authorId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  
-  author    User     @relation(fields: [authorId], references: [id])
-  comments  Comment[]
-  tags      Tag[]
-  
-  @@map("posts")
+model Menu {
+  id            String   @id @default(cuid())
+  parentId      String?  @map("parent_id")
+  menuName      String   @map("menu_name")
+  menuIcon      String?  @map("menu_icon")
+  menuPath      String?  @map("menu_path")
+  menuOrder     Int      @default(0) @map("menu_order")
+  isVisible     Boolean  @default(true) @map("is_visible")
+  requiredRole  String   @default("all") @map("required_role")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // 关系
+  parent  Menu?    @relation("MenuHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children Menu[]   @relation("MenuHierarchy")
+
+  @@index([parentId])
+  @@index([menuOrder])
+  @@map("menus")
 }
 
-model Comment {
-  id        String   @id @default(cuid())
-  content   String
-  postId    String
-  authorId  String
-  createdAt DateTime @default(now())
-  
-  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
-  author    User     @relation(fields: [authorId], references: [id])
-  
-  @@map("comments")
-}
+// ============================================
+// 二、项目管理模块（2个表）
+// ============================================
 
-model Tag {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  posts     Post[]
-  
-  @@map("tags")
-}
+model Project {
+  id                 String        @id @default(cuid())
+  projectNumber      String        @unique @map("project_number")
+  name               String
+  description        String?       @db.Text
+  creatorId          String        @map("creator_id")
+  managerName        String        @map("manager_name")
+  managerId          String?       @map("manager_id")
+  status             ProjectStatus  @default(PENDING)
+  budget             Decimal       @db.Decimal(19, 4)
+  estimatedDuration   Int?          @map("estimated_duration")
+  estimatedCost      Decimal       @default(0) @db.Decimal(19, 4) @map("estimated_cost")
+  actualCost         Decimal       @default(0) @db.Decimal(19, 4) @map("actual_cost")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  approvedAt         DateTime?     @map("approved_at")
+  startedAt          DateTime?     @map("started_at")
+  completedAt        DateTime?     @map("completed_at")
+  actualDuration     Int?          @map("actual_duration")
+  durationDifference Int?          @map("duration_difference")
+  isEstimatedLocked  Boolean       @default(false) @map("is_estimated_locked")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
 
-// 异步任务队列相关表
-model Task {
-  id          String     @id @default(cuid())
-  name        String
-  data        Json
-  status      TaskStatus @default(PENDING)
-  result      Json?
-  error       String?
-  attempts    Int        @default(0)
-  maxAttempts Int        @default(3)
-  runAt       DateTime   @default(now())
-  startedAt   DateTime?
-  completedAt DateTime?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  
-  userId      String?
-  user        User?      @relation(fields: [userId], references: [id])
-  
+  // 关系
+  creator           User                    @relation("ProjectCreator", fields: [creatorId], references: [id])
+  manager           User?                   @relation("ProjectManager", fields: [managerId], references: [id])
+  contracts         Contract[]
+  statusLogs       ProjectStatusLog[]
+  estimatedItems   EstimatedPurchaseItem[]
+  actualItems      ActualPurchaseItem[]
+  importLogs       ExcelImportLog[]
+
+  @@index([creatorId])
+  @@index([managerId])
   @@index([status])
-  @@index([runAt])
-  @@map("tasks")
-}
-
-enum TaskStatus {
-  PENDING
-  PROCESSING
-  COMPLETED
-  FAILED
-}
-
-// 队列日志
-model QueueLog {
-  id        String   @id @default(cuid())
-  queue     String
-  jobId     String?
-  message   String
-  data      Json?
-  level     String   @default("info")
-  createdAt DateTime @default(now())
-  
-  @@index([queue])
   @@index([createdAt])
-  @@map("queue_logs")
+  @@index([approvedAt])
+  @@map("projects")
+}
+
+model ProjectStatusLog {
+  id         String        @id @default(cuid())
+  projectId   String        @map("project_id")
+  oldStatus  ProjectStatus?
+  newStatus  ProjectStatus
+  changedBy  String        @map("changed_by")
+  changedAt  DateTime      @default(now()) @map("changed_at")
+  remarks    String?       @db.Text
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  // 关系
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  changer User    @relation(fields: [changedBy], references: [id])
+
+  @@index([projectId])
+  @@index([changedAt])
+  @@map("project_status_logs")
+}
+
+// ============================================
+// 三、合同管理模块（1个表）
+// ============================================
+
+model Contract {
+  id            String          @id @default(cuid())
+  contractNumber String          @unique @map("contract_number")
+  projectId     String          @map("project_id")
+  type          ContractType
+  amount        Decimal         @db.Decimal(19, 4)
+  counterparty  String
+  signedAt      DateTime        @map("signed_at")
+  effectiveDate DateTime?       @map("effective_date")
+  expiryDate    DateTime?       @map("expiry_date")
+  status        ContractStatus  @default(DRAFT)
+  createdBy     String          @map("created_by")
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  // 关系
+  project      Project            @relation(fields: [projectId], references: [id])
+  creator      User               @relation("ContractCreator", fields: [createdBy], references: [id])
+  invoices     Invoice[]
+  payments     PaymentRecord[]
+  actualItems  ActualPurchaseItem[] @relation("ContractActualItems")
+
+  @@index([projectId])
+  @@index([type])
+  @@index([counterparty])
+  @@index([signedAt])
+  @@index([expiryDate])
+  @@map("contracts")
+}
+
+// ============================================
+// 四、发票管理模块（2个表）
+// ============================================
+
+model Invoice {
+  id            String   @id @default(cuid())
+  contractId    String   @map("contract_id")
+  invoiceNumber String   @unique @map("invoice_number")
+  counterparty  String
+  amount        Decimal  @db.Decimal(19, 4)
+  taxRate       Decimal  @default(0.13) @db.Decimal(5, 4) @map("tax_rate")
+  taxAmount     Decimal  @map("tax_amount")
+  totalAmount   Decimal  @map("total_amount")
+  issuedAt      DateTime @map("issued_at")
+  createdBy     String   @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // 关系
+  contract    Contract        @relation(fields: [contractId], references: [id])
+  creator     User            @relation("InvoiceCreator", fields: [createdBy], references: [id])
+  payments    PaymentRecord[]
+
+  @@index([contractId])
+  @@index([issuedAt])
+  @@map("invoices")
+}
+
+model PaymentRecord {
+  id            String        @id @default(cuid())
+  invoiceId     String?       @map("invoice_id")
+  contractId    String        @map("contract_id")
+  paymentNumber String        @unique @map("payment_number")
+  type          PaymentType
+  amount        Decimal       @db.Decimal(19, 4)
+  paymentDate   DateTime      @map("payment_date")
+  counterparty  String
+  remarks       String?       @db.Text
+  status        PaymentStatus  @default(PENDING)
+  verifiedBy    String?       @map("verified_by")
+  verifiedAt    DateTime?     @map("verified_at")
+  createdBy     String        @map("created_by")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  // 关系
+  invoice    Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  contract    Contract  @relation(fields: [contractId], references: [id])
+  creator     User      @relation("PaymentCreator", fields: [createdBy], references: [id])
+  verifier   User?     @relation("PaymentVerifier", fields: [verifiedBy], references: [id])
+
+  @@index([invoiceId])
+  @@index([contractId])
+  @@index([type])
+  @@index([paymentDate])
+  @@index([status])
+  @@map("payment_records")
+}
+
+// ============================================
+// 五、采购项管理模块（2个表）
+// ============================================
+
+model EstimatedPurchaseItem {
+  id                   String           @id @default(cuid())
+  projectId            String           @map("project_id")
+  type                 PurchaseItemType
+  name                 String
+  model                String?
+  description          String?          @db.Text
+  specification        String?          @map("specification")
+  constructionFeature  String?          @map("construction_feature")
+  machineryFeature    String?          @map("machinery_feature")
+  quantity             Decimal          @db.Decimal(12, 4)
+  unit                 String
+  unitPrice            Decimal          @map("unit_price") @db.Decimal(15, 4)
+  totalPrice            Decimal          @map("total_price")
+  historicalPriceRef   String?          @map("historical_price_ref")
+  isPriceFromHistory   Boolean          @default(false) @map("is_price_from_history")
+  createdBy            String           @map("created_by")
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  // 关系
+  project        Project                @relation(fields: [projectId], references: [id])
+  historicalRef HistoricalPurchaseItem? @relation(fields: [historicalPriceRef], references: [id])
+  actualItems    ActualPurchaseItem[]   @relation
+  creator        User                   @relation("EstimatedItemCreator", fields: [createdBy], references: [id])
+
+  @@index([projectId])
+  @@index([type])
+  @@index([name])
+  @@index([historicalPriceRef])
+  @@map("estimated_purchase_items")
+}
+
+model ActualPurchaseItem {
+  id                    String           @id @default(cuid())
+  projectId             String           @map("project_id")
+  contractId            String?          @map("contract_id")
+  type                  PurchaseItemType
+  sourceType            PurchaseSource   @map("source_type")
+  name                  String
+  model                 String?
+  description           String?          @db.Text
+  specification         String?          @map("specification")
+  constructionFeature   String?          @map("construction_feature")
+  machineryFeature     String?          @map("machinery_feature")
+  quantity              Decimal          @db.Decimal(12, 4)
+  unit                  String
+  unitPrice             Decimal          @map("unit_price") @db.Decimal(15, 4)
+  totalPrice             Decimal          @map("total_price")
+  purchaseDate          DateTime?        @map("purchase_date")
+  historicalPriceRef    String?          @map("historical_price_ref")
+  estimatedItemId       String?          @map("estimated_item_id")
+  createdBy             String           @map("created_by")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  // 关系
+  project        Project                @relation(fields: [projectId], references: [id])
+  contract       Contract?              @relation("ContractActualItems", fields: [contractId], references: [id])
+  historicalRef HistoricalPurchaseItem? @relation(fields: [historicalPriceRef], references: [id])
+  estimatedItem EstimatedPurchaseItem? @relation(fields: [estimatedItemId], references: [id])
+  creator        User                   @relation("ActualItemCreator", fields: [createdBy], references: [id])
+  records        HistoricalPurchaseRecord[]
+
+  @@index([projectId])
+  @@index([contractId])
+  @@index([type])
+  @@index([purchaseDate])
+  @@index([estimatedItemId])
+  @@index([historicalPriceRef])
+  @@map("actual_purchase_items")
+}
+
+// ============================================
+// 六、历史采购记录模块（2个表）
+// ============================================
+
+model HistoricalPurchaseItem {
+  id                    String           @id @default(cuid())
+  type                  PurchaseItemType
+  name                  String
+  model                 String?
+  description           String?          @db.Text
+  specification         String?          @map("specification")
+  constructionFeature   String?          @map("construction_feature")
+  machineryFeature     String?          @map("machinery_feature")
+  unit                  String
+  avgPrice              Decimal          @map("avg_price") @db.Decimal(15, 4)
+  minPrice              Decimal?         @map("min_price") @db.Decimal(15, 4)
+  maxPrice              Decimal?         @map("max_price") @db.Decimal(15, 4)
+  priceStdDev           Decimal?         @map("price_std_dev") @db.Decimal(15, 4)
+  totalQuantity         Decimal          @default(0) @map("total_quantity") @db.Decimal(12, 4)
+  occurrenceCount       Int              @default(0) @map("occurrence_count")
+  firstPurchaseDate    DateTime?        @map("first_purchase_date")
+  latestPurchaseDate   DateTime?        @map("latest_purchase_date")
+  uniqueKey             String           @unique @map("unique_key")
+  createdAt             DateTime         @default(now()) @map("created_at")
+  updatedAt             DateTime         @updatedAt @map("updated_at")
+
+  // 关系
+  estimatedRefers  EstimatedPurchaseItem[] @relation
+  actualRefers     ActualPurchaseItem[]   @relation
+  records          HistoricalPurchaseRecord[]
+
+  @@index([type])
+  @@index([name])
+  @@index([latestPurchaseDate])
+  @@map("historical_purchase_items")
+}
+
+model HistoricalPurchaseRecord {
+  id           String   @id @default(cuid())
+  historyItemId String   @map("history_item_id")
+  purchaseItemId String   @map("purchase_item_id")
+  unitPrice    Decimal  @map("unit_price") @db.Decimal(15, 4)
+  purchaseDate DateTime @map("purchase_date")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // 关系
+  historyItem HistoricalPurchaseItem @relation(fields: [historyItemId], references: [id], onDelete: Cascade)
+  purchaseItem ActualPurchaseItem     @relation(fields: [purchaseItemId], references: [id], onDelete: Cascade)
+
+  @@index([historyItemId])
+  @@index([purchaseItemId])
+  @@map("historical_purchase_records")
+}
+
+// ============================================
+// 七、文件管理模块（1个表）
+// ============================================
+
+model FileAttachment {
+  id         String         @id @default(cuid())
+  fileName   String         @map("file_name")
+  filePath   String         @map("file_path")
+  fileSize   Int            @map("file_size")
+  mimeType   String         @map("mime_type")
+  entityType AttachmentType @map("entity_type")
+  entityId   String         @map("entity_id")
+  uploadedBy String         @map("uploaded_by")
+  uploadedAt DateTime       @default(now()) @map("uploaded_at")
+  isActive   Boolean        @default(true) @map("is_active")
+
+  // 关系
+  uploader User @relation(fields: [uploadedBy], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([uploadedBy])
+  @@map("file_attachments")
+}
+
+// ============================================
+// 八、Excel导入管理模块（1个表）
+// ============================================
+
+model ExcelImportLog {
+  id           String          @id @default(cuid())
+  importType   ExcelImportType  @map("import_type")
+  projectId    String?         @map("project_id")
+  fileName     String           @map("file_name")
+  filePath     String           @map("file_path")
+  totalRows    Int              @map("total_rows")
+  successRows  Int              @map("success_rows")
+  failedRows   Int              @map("failed_rows")
+  errorDetails Json?            @map("error_details")
+  importedBy   String           @map("imported_by")
+  importedAt   DateTime         @default(now()) @map("imported_at")
+  status       ImportStatus
+
+  // 关系
+  project Project? @relation(fields: [projectId], references: [id])
+  importer User     @relation(fields: [importedBy], references: [id])
+
+  @@index([projectId])
+  @@index([importedAt])
+  @@map("excel_import_logs")
+}
+
+// ============================================
+// 九、系统日志模块（1个表）
+// ============================================
+
+model SystemLog {
+  id         String   @id @default(cuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  details    Json?
+  ipAddress   String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // 关系
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("system_logs")
 }
