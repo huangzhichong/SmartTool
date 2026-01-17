@@ -1,0 +1,28 @@
+FROM node:18-alpine
+
+WORKDIR /app
+
+# 安装系统依赖
+RUN apk add --no-cache \
+    openssl \
+    git \
+    bash
+
+# 安装 pnpm (可选)
+RUN npm install -g pnpm
+
+# 复制 package 文件和 npmrc
+COPY package*.json ./
+COPY .npmrc ./
+
+# 安装应用依赖
+RUN npm install
+
+# 复制应用代码
+COPY . .
+
+# 暴露端口
+EXPOSE 3000 5555
+
+# 开发命令
+CMD ["npm", "run", "dev"]

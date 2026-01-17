@@ -1,0 +1,125 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String
+  role      UserRole @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  posts     Post[]
+  comments  Comment[]
+  sessions  Session[]
+  tasks     Task[]
+  
+  @@map("users")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("sessions")
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  title     String
+  content   String?
+  published Boolean  @default(false)
+  authorId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  author    User     @relation(fields: [authorId], references: [id])
+  comments  Comment[]
+  tags      Tag[]
+  
+  @@map("posts")
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  postId    String
+  authorId  String
+  createdAt DateTime @default(now())
+  
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id])
+  
+  @@map("comments")
+}
+
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  posts     Post[]
+  
+  @@map("tags")
+}
+
+// 异步任务队列相关表
+model Task {
+  id          String     @id @default(cuid())
+  name        String
+  data        Json
+  status      TaskStatus @default(PENDING)
+  result      Json?
+  error       String?
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(3)
+  runAt       DateTime   @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id])
+  
+  @@index([status])
+  @@index([runAt])
+  @@map("tasks")
+}
+
+enum TaskStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// 队列日志
+model QueueLog {
+  id        String   @id @default(cuid())
+  queue     String
+  jobId     String?
+  message   String
+  data      Json?
+  level     String   @default("info")
+  createdAt DateTime @default(now())
+  
+  @@index([queue])
+  @@index([createdAt])
+  @@map("queue_logs")
+}
