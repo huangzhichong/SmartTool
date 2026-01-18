@@ -79,9 +79,12 @@ export async function getCurrentUser() {
 
     if (!validSession) return null
 
-    // 移除密码字段
-    const { password, ...userWithoutPassword } = validSession.user
-    return userWithoutPassword
+    // 移除密码字段，并将realName映射为name
+    const { password, realName, ...rest } = validSession.user
+    return {
+      ...rest,
+      name: realName
+    }
   } catch (error) {
     console.error('Failed to verify session:', error)
     return null
